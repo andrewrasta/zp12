@@ -11,6 +11,7 @@
  */
 #pragma once
 #include <stdint.h>
+#include "fm1_cc.h"
 #include "fm1_xip.h"
 
 #define RAMFN  __attribute__((section(".ram_text"), noinline, used))
@@ -35,6 +36,17 @@ static inline void *fl_far(void *p) { void *volatile q = p; return q; }
 #define T4_CNT          REG32(0x10804u)            /* TIMER4, 24 MHz free-running */
 
 #define FL_XIP(off)     FM1_XIP(off)              /* fm1_xip.h */
+#if BOARD_SMK37
+#define FL_JEDEC_OK(id) ((id) == 0xEB6014u || (id) == 0x856014u || (id) == 0xB36014u)
+#define FL_DATA_LO      0x0009D000u                /* SMK-37 VM: ZP-12 store + directory + extra samples */
+#define FL_DATA_HI      0x000BB000u
+#define FL_OTA_LO       0x000BB000u                /* M-UPGRADE loader staging (below BTIF 0xC0000) */
+#define FL_OTA_HI       0x000C0000u
+#define FL_IN(off, n, lo, hi) ((uint32_t)(off) >= (lo) && (uint32_t)(off) <= (hi) && \
+                               (uint32_t)(n) <= (hi) - (uint32_t)(off))
+#define FL_STORE_OK(off, n) FL_IN(off, n, FL_DATA_LO, FL_DATA_HI)
+#else
+#define FL_JEDEC_OK(id) ((id) == 0x856014u)
 #define FL_DATA_LO      0x00097000u                /* Felucca main store */
 #define FL_DATA_HI      0x000E0000u
 #define FL_GLOB_LO      0x000FC000u                /* Felucca superblock / globals */
@@ -47,6 +59,7 @@ static inline void *fl_far(void *p) { void *volatile q = p; return q; }
                                (uint32_t)(n) <= (hi) - (uint32_t)(off))
 /* Felucca's own store (projects, user samples; settings) */
 #define FL_STORE_OK(off, n) (FL_IN(off, n, FL_DATA_LO, FL_DATA_HI) || FL_IN(off, n, FL_GLOB_LO, FL_GLOB_HI))
+#endif
 /* Where the RAM driver may erase / program. The app build allows only its own
  * data regions; the update loader (firmware/loader) defines its own window. */
 #ifndef FL_RANGE_OK
@@ -146,7 +159,9 @@ RAMINL int fl_wait_ready(uint32_t max_us, uint32_t *took_us)
 /* the FM-1's flash: the Puya P25Q80 (0x856014); newer units carry a UC25HQ80 (0xB36014, 1 MiB, the same generic SPI
  * NOR commands) – both are ours (27.11.2026, as sloopDX 4.0.1 / OberVave 3.3.1: on it every save stayed in RAM and the
  * loader refused updates) */
+#ifndef FL_JEDEC_OK
 #define FL_JEDEC_OK(id) ((id) == 0x856014u || (id) == 0xB36014u)
+#endif
 static RAMFN uint32_t fl_jedec_ram(void)                 /* expect FL_JEDEC_OK */
 {
     fl_saved_t s; uint32_t id;

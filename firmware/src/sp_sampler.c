@@ -24,11 +24,16 @@ static uint8_t smp_has_hold;
 static uint32_t smp_rooms(uint32_t r[5][2])
 {
     uint32_t n = 0;
+#if BOARD_SMK37
+    r[n][0] = ZK_LO; r[n++][1] = ZK_HI;
+    r[n][0] = 0xB3000u; r[n++][1] = 0xBB000u;
+#else
     r[n][0] = ZK_LO; r[n++][1] = ZK_HI;
     if (zu_dir.magic == ZU_MAGIC && (zu_dir.flags & 1u)) { r[n][0] = 0xA0000u; r[n++][1] = 0xC4000u; }
     r[n][0] = 0xDA000u; r[n++][1] = 0xDC000u;
     r[n][0] = 0xE5000u; r[n++][1] = 0xE9000u;
     r[n][0] = 0xEA000u; r[n++][1] = 0xFC000u;
+#endif
     return n;
 }
 

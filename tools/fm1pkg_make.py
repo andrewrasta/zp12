@@ -25,6 +25,17 @@ from pathlib import Path
 
 APP_SLOT = 0x16A00                  # zp12 (27.11.2026): the app only, the kit apart (was 0x8DFBC); = firmware/app.ld XIP
 FLASH_SIZE = 0x93000
+BOARDS = {
+    "fm1":   (0x93000, 0x16A00, "FM-1_970"),
+    "smk37": (0x9D000, 0x1AA00, "SMK-37 Pro_970"),
+}
+BOARD = "fm1"
+
+
+def set_board(board):
+    global BOARD, FLASH_SIZE, APP_SLOT
+    BOARD = board
+    FLASH_SIZE, APP_SLOT, _ = BOARDS[board]
 KEY = 0x980F
 # flash header: JieLi SDK defaults (burner_size 544, VID "0.01", flash_size 0xFF000,
 # fs_ver 0x10, PID "AC791N_STORY"), plain, without its CRC
@@ -129,13 +140,23 @@ def flash_image(app, key, kit=b"", kit_at=0):
     area = bytearray(b"\xFF" * blk)
     area[0x120:0x120 + APP_SLOT] = app
     area[0x120 + APP_SLOT:blk] = cfg_tool
-    ents = [entry(crc16(app), 0x120, APP_SLOT, 0x82, 0xFF, 0, "app.bin"),
-            entry(crc16(cfg_tool), 0x120 + APP_SLOT, len(cfg_tool), 0x82, 0xFF, 0, "cfg_tool.bin"),
-            # region descriptors; the bytes after the names are SDK packer fields (VM size, "CODE", "AUTO")
-            entry(0xFFFF, 0x93000, 352256, 0x12, 0x80, 0, bytes.fromhex("564d00ffffffffffffffffff00800000")),
-            entry(0xFFFF, 0, FLASH_SIZE, 0x92, 0x82, 0, bytes.fromhex("5052435400ffffffffffffff434f4445")),
-            entry(0xFFFF, 0xE9000, 0x1000, 0x92, 0x80, 0, bytes.fromhex("4254494600ffffffffffffff4155544f")),
-            entry(0xFFFF, 0xEA000, 0x12000, 0x92, 0x81, 1, "USR")]
+    if BOARD == "smk37":
+        ents = [entry(crc16(app), 0x120, APP_SLOT, 0x82, 0xFF, 0, "app.bin"),
+                entry(crc16(cfg_tool), 0x120 + APP_SLOT, len(cfg_tool), 0x82, 0xFF, 0, "cfg_tool.bin"),
+                entry(0xFFFF, 0x9D000, 0x23000, 0x12, 0x80, 0, bytes.fromhex("564d00ffffffffffffffffff00800000")),
+                entry(0xFFFF, 0, FLASH_SIZE, 0x92, 0x82, 0, bytes.fromhex("5052435400ffffffffffffff434f4445")),
+                entry(0xFFFF, 0xC0000, 0x01000, 0x92, 0x80, 0, bytes.fromhex("4254494600ffffffffffffff4155544f")),
+                entry(0xFFFF, 0xC1000, 0x01000, 0x92, 0x81, 0, bytes.fromhex("5553525452494d00ffffffffffffffff")),
+                entry(0xFFFF, 0xC2000, 0x29000, 0x92, 0x81, 0, bytes.fromhex("555352464c41534800ffffffffffffff")),
+                entry(0xFFFF, 0xF4000, 0x0A000, 0x92, 0x81, 1, "USR")]
+    else:
+        ents = [entry(crc16(app), 0x120, APP_SLOT, 0x82, 0xFF, 0, "app.bin"),
+                entry(crc16(cfg_tool), 0x120 + APP_SLOT, len(cfg_tool), 0x82, 0xFF, 0, "cfg_tool.bin"),
+                # region descriptors; the bytes after the names are SDK packer fields (VM size, "CODE", "AUTO")
+                entry(0xFFFF, 0x93000, 352256, 0x12, 0x80, 0, bytes.fromhex("564d00ffffffffffffffffff00800000")),
+                entry(0xFFFF, 0, FLASH_SIZE, 0x92, 0x82, 0, bytes.fromhex("5052435400ffffffffffffff434f4445")),
+                entry(0xFFFF, 0xE9000, 0x1000, 0x92, 0x80, 0, bytes.fromhex("4254494600ffffffffffffff4155544f")),
+                entry(0xFFFF, 0xEA000, 0x12000, 0x92, 0x81, 1, "USR")]
     area[32:32 + len(b"".join(ents))] = b"".join(ents)
     area[0:32] = entry(crc16(area[32:blk]), 0x02000120, blk, 0x83, 0xFF, 0, "app_area_head")
     # nested cfg directory right after the block: SDK default EQ table

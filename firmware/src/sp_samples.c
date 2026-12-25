@@ -20,7 +20,11 @@
  * A new factory kit (ZS_KIT_ID bumped) must also clear kdel (its bits name waves by index) and keep its waves where
  * the old ones were deleted only if that room is free: the loader keeps the sectors of own samples, so a wave moved
  * under one is gone (silent) until the kit is restored. */
+#if BOARD_SMK37
+#define ZU_DIR0 0xB1000u
+#else
 #define ZU_DIR0 0xD8000u
+#endif
 #define ZU_MAGIC 0x4D53505Au                     /* "ZPSM" */
 #define ZU_TMAGIC 0x314B505Au                    /* "ZPK1": the trailer (3.0) */
 typedef struct { uint32_t off, n; uint16_t rate; uint8_t flags, rsv; char name[8]; } zu_slot_t;
@@ -37,8 +41,12 @@ static uint8_t zu_kit[KIT_NWAVE];                /* the factory waves: 0 there, 
 
 static int zu_room(uint32_t off, uint32_t bytes)  /* inside one room a sample may lie in */
 {
+#if BOARD_SMK37
+    return FL_IN(off, bytes, ZK_LO, ZK_HI) || FL_IN(off, bytes, 0xB3000u, 0xBB000u);
+#else
     return FL_IN(off, bytes, ZK_LO, ZK_HI) || FL_IN(off, bytes, 0xA0000u, 0xC4000u) || FL_IN(off, bytes, 0xDA000u, 0xDC000u) ||
            FL_IN(off, bytes, 0xE5000u, 0xE9000u) || FL_IN(off, bytes, 0xEA000u, 0xFC000u);
+#endif
 }
 static int zu_trail_ok(const zu_dir_t *d)
 {

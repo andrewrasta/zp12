@@ -5,7 +5,11 @@
  * old sample slots past MY KIT), so sloopDX's projects, DX7 banks and kit stay as they are.
  * Written when asked (SAVE) or by itself when nothing plays and nothing changed for a few seconds: a flash
  * erase stops the audio for its ~40 ms a sector. */
+#if BOARD_SMK37
+#define ZS_BASE 0x9D000u
+#else
 #define ZS_BASE 0xC4000u
+#endif
 #define ZS_SLOT 0xA000u                          /* 40 KiB a copy */
 #define ZS_MAGIC 0x3231505Au                     /* "ZP12" */
 #define ZS_VER 6u                                /* 6: SMOOTH; 5: LEVEL in an audio taper; 4: the UI's settings (BACK); 3: the hits'

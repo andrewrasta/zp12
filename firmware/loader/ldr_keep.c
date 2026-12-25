@@ -7,7 +7,11 @@
  * (another firmware's app was written over it): the kit goes back there, and the app drops the slot. A slot without
  * a CRC (a 2.x editor's directory) is kept as it is.
  * Hooks: ldr_fread(off, p, n), 0 = ok; ota_idle() (the watchdog). */
+#if BOARD_SMK37
+#define LK_DIR0 0xB1000u
+#else
 #define LK_DIR0 0xD8000u
+#endif
 #define LK_MAGIC 0x4D53505Au                     /* "ZPSM" */
 #define LK_TMAGIC 0x314B505Au                    /* "ZPK1" */
 #define LK_NSLOT 24u

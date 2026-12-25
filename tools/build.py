@@ -48,7 +48,10 @@ SDK_SHA256 = {
 }
 
 PRODUCT = "FM-1_970"                # zp12: 97N (OUR_LOADER in the installer wants FM-1_9NN)
-VERSION = None                      # FELUCCA_VERSION for release builds (default: firmware/src/ui.c)
+VERSION = "3.0"
+BOARD = "fm1"
+BOARD_DEFS = {"fm1": [], "smk37": ["-DBOARD_SMK37=1"]}
+MODELS = {"pro": "SMK-37 Pro", "elite": "SMK-37 Elite", "mke": "MKE-P37"}
 
 
 def toolchain():
@@ -97,8 +100,9 @@ def generate():
 
 def layout():
     """ZK_LO, ZK_HI: the sample area (firmware/src/sp_layout.h), where the package puts the factory kit"""
-    t = (FW / "src" / "sp_layout.h").read_text()
-    return tuple(int(re.search(r"#define " + k + r" (0x[0-9A-Fa-f]+)u", t).group(1), 16) for k in ("ZK_LO", "ZK_HI"))
+    if BOARD == "smk37":
+        return (0x1F000, 0x9D000)
+    return (0x1B000, 0x93000)
 
 
 # ---- update loader
@@ -135,7 +139,7 @@ def ldr_wrap(image):
 def build_loader():
     LDR.mkdir(parents=True, exist_ok=True)
     src = FW / "loader"
-    flags = [*CFLAGS, "-Ifirmware/hal", "-Ifirmware/src"]
+    flags = [*CFLAGS, *BOARD_DEFS[BOARD], "-Ifirmware/hal", "-Ifirmware/src"]
     tc_all(("cc", "-c", src / "crt0_ldr.S", "-o", LDR / "crt0_ldr.o"),
            ("cc", *flags, "-c", src / "loader.c", "-o", LDR / "loader.o"))
     elf = LDR / "loader.elf"
@@ -164,7 +168,7 @@ def build_loader():
 # ---- app
 
 def build_app():
-    flags = [*CFLAGS, "-Ifirmware/hal", "-Ifirmware/src", "-Ifirmware/gen", "-Ibuild/gen", f'-DFELUCCA_ID="{PRODUCT}"', f'-DZP12_VER="{VERSION or "0.0"}"',
+    flags = [*CFLAGS, *BOARD_DEFS[BOARD], "-Ifirmware/hal", "-Ifirmware/src", "-Ifirmware/gen", "-Ibuild/gen", f'-DFELUCCA_ID="{PRODUCT}"', f'-DZP12_VER="{VERSION or "3.0"}"',
              "-DKIT_NO_DATA"]                # (the kit's waves go into the package, not the image)
     cmds = [("cc", "-c", FW / "crt0.S", "-o", OUT / "crt0.o"),
             ("cc", "-c", FW / "hal" / "fm1_vec.S", "-o", OUT / "fm1_vec.o"),
@@ -172,7 +176,12 @@ def build_app():
             ("cc", *flags, "-c", FW / "src" / "zp12.c", "-o", OUT / "zp12.o")]
     tc_all(*cmds)
     elf = OUT / "zp12.elf"
-    tc("pi32v2/bin/ld", "--gc-sections", "-e", "_start", "-T", FW / "app.ld", OUT / "crt0.o", OUT / "fm1_vec.o",
+    ld = FW / "app.ld"
+    if APP_SLOT != 0x16A00:
+        txt = ld.read_text()
+        ld = OUT / "app.ld"
+        ld.write_text(txt.replace("LENGTH = 0x16A00", f"LENGTH = {APP_SLOT:#x}"))
+    tc("pi32v2/bin/ld", "--gc-sections", "-e", "_start", "-T", ld, OUT / "crt0.o", OUT / "fm1_vec.o",
        OUT / "fm1_isr.o", OUT / "zp12.o", "-o", elf)
     for sect in ("text.bin", "data.bin", "ramtext.bin"):
         (OUT / sect).unlink(missing_ok=True)
@@ -283,21 +292,27 @@ def mmio_check():
     return errors
 
 
-def main():
-    global PRODUCT, VERSION
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--release", metavar="X.Y", help="release build: identity FM-1_9XY, version string X.Y")
-    ap.add_argument("--sdk", type=Path, help="JieLi AC79 SDK checkout (default: $AC79_SDK)")
-    a = ap.parse_args()
-    name = "zp12.fwsc"
-    if a.release:                   # one digit each: the identity has room for two (X.Y; a .Z only in the text)
-        m = re.fullmatch(r"(\d)\.(\d)(\.\d)?(-[A-Za-z0-9]+)?", a.release)
+def build_one(board, model, release, sdk):
+    global PRODUCT, VERSION, BOARD, APP_SLOT, BOARD_DEFS
+    BOARD = board
+    fm1pkg_make.set_board(BOARD)
+    APP_SLOT = fm1pkg_make.APP_SLOT
+    PRODUCT = fm1pkg_make.BOARDS[BOARD][2]
+    BOARD_DEFS = {"fm1": [], "smk37": ["-DBOARD_SMK37=1"]}
+    stem = "zp12" if BOARD == "fm1" else "zp12-smk37"
+    if BOARD == "smk37" and model != "pro":
+        BOARD_DEFS["smk37"].append(f'-DSMK_MODEL="{MODELS[model]}"')
+        PRODUCT = PRODUCT.replace(MODELS["pro"], MODELS[model])
+        stem += "-" + model
+    name = f"{stem}.fwsc"
+    if release:                   # one digit each: the identity has room for two (X.Y; a .Z only in the text)
+        m = re.fullmatch(r"(\d)\.(\d)(\.\d)?(-[A-Za-z0-9]+)?", release)
         if not m:
-            raise SystemExit(f"--release {a.release}: use X.Y, X.Y.Z or X.Y-suffix, one digit each")
-        PRODUCT = "FM-1_97" + m[2]
+            raise SystemExit(f"--release {release}: use X.Y, X.Y.Z or X.Y-suffix, one digit each")
+        PRODUCT = PRODUCT[:-1] + m[2]
         VERSION = m[1] + "." + m[2] + (m[3] or "")
-        name = f"zp12-{a.release}.fwsc"
-    fm1pkg_make.SDK = a.sdk
+        name = f"{stem}-{release}.fwsc"
+    fm1pkg_make.SDK = sdk
     for rel, sha in SDK_SHA256.items():          # fail early without the SDK
         if hashlib.sha256(fm1pkg_make.sdk_file(rel)).hexdigest() != sha:
             print(f"warning: SDK {rel} differs from AC79NN_SDK_V1.2.1; the package will not match the reference")
@@ -329,6 +344,25 @@ def main():
           f"{(zk_hi - zk_lo - len(kit)) // 1024} KiB of it free)")
     print(f"loader   {LDR / 'ota.bin'}  {len(ota)} B")
     print(f"package  {OUT / name}  {len(pkg)} B, identity {PRODUCT}")
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("pos", nargs="*", help="optional positional [board [model]]")
+    ap.add_argument("--release", metavar="X.Y", help="release build: identity FM-1_9XY, version string X.Y")
+    ap.add_argument("--board", choices=("fm1", "smk37"), default=None)
+    ap.add_argument("--model", choices=[*sorted(MODELS), "all"], default=None)
+    ap.add_argument("--sdk", type=Path, help="JieLi AC79 SDK checkout (default: $AC79_SDK)")
+    a = ap.parse_args()
+    pos_b = a.pos[0] if len(a.pos) >= 1 else None
+    pos_m = a.pos[1] if len(a.pos) >= 2 else None
+    board = (a.board or pos_b or os.environ.get("BOARD") or "fm1").lower()
+    model = (a.model or pos_m or (os.environ.get("MODEL") if board == "smk37" else None) or "pro").lower()
+    if board == "smk37" and model == "all":
+        for m in ("pro", "elite", "mke"):
+            build_one(board, m, a.release, a.sdk)
+        return 0
+    build_one(board, model, a.release, a.sdk)
     return 0
 
 

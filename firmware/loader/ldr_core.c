@@ -30,10 +30,17 @@
  *                         written: the update records go and the old firmware starts again)
  *   ldr_progress(done, total)
  * plus the ota.c hooks (frames, time, idle). */
+#if BOARD_SMK37
+#define LDR_APP_LO 0x4000u
+#define LDR_APP_HI 0x9D000u
+#define LDR_REC_LO 0x9D000u                     /* SMK-37: update records live in VM below BTIF 0xC0000 */
+#define LDR_REC_HI 0xC0000u
+#else
 #define LDR_APP_LO 0x4000u
 #define LDR_APP_HI 0x93000u
 #define LDR_REC_LO 0x93000u                     /* update records live above the app ... */
 #define LDR_REC_HI 0xFC000u                     /* ... and below Felucca's globals */
+#endif
 
 static int ldr_fread(uint32_t off, void *p, uint32_t n);
 #include "sp_layout.h"

@@ -15,5 +15,10 @@
  * Shared by the app, the update loader (which writes a sector of the area only when no own sample lies in it:
  * firmware/loader/ldr_keep.c), the simulator, and tools/build.py (which reads the two numbers from here). The web
  * tools get them from the link (sp_link.c KIT). Moving ZK_LO later would put the app over own samples: it stays. */
+#if BOARD_SMK37
+#define ZK_LO 0x1F000u
+#define ZK_HI 0x9D000u
+#else
 #define ZK_LO 0x1B000u
 #define ZK_HI 0x93000u
+#endif

@@ -8,11 +8,18 @@
 #include "fm1_sys.h"
 #include "fm1_irq.h"
 #include "fm1_guard.h"
+#if BOARD_SMK37
+#define SMK_BIG __attribute__((section(".pool")))
+#include "smk_input.h"
+#else
 #include "fm1_input.h"
+#endif
 #include "fm1_timer.h"
 #include "fm1_lcd_hw.h"
 #include "fm1_audio.h"
+#if !BOARD_SMK37
 #include "fm1_adc.h"
+#endif
 #include "bootguard.h"
 
 bootguard_t bootguard __attribute__((section(".noinit")));
@@ -29,20 +36,34 @@ static volatile uint32_t fm1_ms;
 #define FELUCCA_UAC 0
 #define FELUCCA_PRODUCT_NAME 1                 /* the USB name: usb.c STR2 */
 #define FELUCCA_UAI 1                          /* the FM-1 as the computer's speaker: sampling on the machine (sp_sampler.c) */
+#if BOARD_SMK37
+#define FELUCCA_UART 0                         /* SMK-37: PA10 is key matrix row 6 (no TRS MIDI IN) */
+#else
 #define FELUCCA_UART 1                         /* the TRS MIDI IN jack (midi_uart.c, sloopDX's) */
+#endif
 #ifndef FELUCCA_ID
+#if BOARD_SMK37
+#define FELUCCA_ID SMK_MODEL "_970"
+#else
 #define FELUCCA_ID "FM-1_970"                   /* package identity: 97N = zp12 build N */
 #endif
+#endif
 #include "usb.c"
+#if FELUCCA_UART
 #include "midi_uart.c"
+#endif
 
 /* ---- flash: read anywhere, erase / program only the update's staging area (saving comes later) */
 /* (the app writes Felucca's store, the update staging and, for the web tools, the free rooms above it:
  * 0xE5000..0xE8FFF and 0xEA000..0xFBFFF; sp_link.c narrows that to zp12's own and sloopDX's banks.
  * 27.11.2026: and the sample area with the factory kit, ZK_LO..ZK_HI (sp_layout.h), above the app) */
 #include "sp_layout.h"
+#if BOARD_SMK37
+#define FL_RANGE_OK(off, n) (FL_STORE_OK(off, n) || FL_IN(off, n, FL_OTA_LO, FL_OTA_HI) || FL_IN(off, n, ZK_LO, ZK_HI))
+#else
 #define FL_RANGE_OK(off, n) (FL_STORE_OK(off, n) || FL_IN(off, n, FL_OTA_LO, 0xE9000u) || FL_IN(off, n, 0xEA000u, 0xFC000u) || \
                              FL_IN(off, n, ZK_LO, ZK_HI))
+#endif
 #define FL_PLAIN_LO ZK_LO                      /* the plain XIP window from the sample area on (the kit is not encrypted) */
 #include "fm1_flash.h"
 static uint8_t flash_ok;
@@ -70,7 +91,11 @@ static int fl_erase4k_quiet(uint32_t off, uint32_t *took)
 }
 
 static uint8_t recovery_active;
+#if BOARD_SMK37
+#define OTA_IDENTITY (recovery_active ? SMK_MODEL "_000" : FELUCCA_ID)
+#else
 #define OTA_IDENTITY (recovery_active ? "FM-1_000" : FELUCCA_ID)
+#endif
 #include "ota.c"
 static void recovery_poll(void);
 static uint32_t ota_now_ms(void) { return fm1_ms; }
@@ -144,8 +169,10 @@ void fm1_timer5_irq(void)
     }
     if (sub % 5u == 0u)
         usb_poll();
+#if FELUCCA_UART
     if (sub % 5u == 2u)
         uart_midi_poll();                       /* 2 kHz: <= ~7 bytes per call at 31250 baud */
+#endif
     if (++sub == 10u)
         sub = 0;
 }
@@ -326,21 +353,43 @@ static void zp12_main(void)
                 button(B_SEQ);
         }
         {   /* the LEDs: built aside, then swapped in (the scan never shows half of them) */
-            uint32_t lb, lk, lg, id, c, r;
-            uint8_t nl[FM1_NCOL], nd[FM1_NCOL];
+            uint32_t lb, lk, lg;
             ui_leds(&lb, &lk, &lg);
-            memset(nl, 0, sizeof nl);
-            memset(nd, 0, sizeof nd);
-            for (c = 0; c < FM1_NCOL; c++)
-                for (r = 1; r < 5u; r++) {
-                    int32_t kid = FM1_KEYMAP[r][c];
-                    if (kid < 0) continue;
-                    id = (uint32_t)kid;
-                    if (id < 14u ? (lb >> id) & 1u : (lk >> (id - 14u)) & 1u) nl[c] |= (uint8_t)(1u << r);
-                    if (id >= 14u && (lg >> (id - 14u)) & 1u) nd[c] |= (uint8_t)(1u << r);
+#if BOARD_SMK37
+            {
+                static const uint8_t WNOTE[16] = {0, 2, 4, 5, 7, 9, 11, 12, 14, 16, 17, 19, 21, 23, 24, 26};
+                uint32_t k;
+                for (k = 0; k < 14u; k++)
+                    fm1_led[k] = (uint8_t)((lb >> k) & 1u);
+                for (k = 0; k < 16u; k++) {
+                    uint32_t wn = WNOTE[k];
+                    if ((lk >> wn) & 1u)
+                        padled_set(k, 255, 130, 30);
+                    else if ((lg >> wn) & 1u)
+                        padled_set(k, 48, 22, 10);
+                    else
+                        padled_set(k, 0, 0, 0);
                 }
-            memcpy(fm1_led, nl, sizeof nl);
-            memcpy(fm1_led_dim, nd, sizeof nd);
+                padled_flush();
+            }
+#else
+            {
+                uint32_t id, c, r;
+                uint8_t nl[FM1_NCOL], nd[FM1_NCOL];
+                memset(nl, 0, sizeof nl);
+                memset(nd, 0, sizeof nd);
+                for (c = 0; c < FM1_NCOL; c++)
+                    for (r = 1; r < 5u; r++) {
+                        int32_t kid = FM1_KEYMAP[r][c];
+                        if (kid < 0) continue;
+                        id = (uint32_t)kid;
+                        if (id < 14u ? (lb >> id) & 1u : (lk >> (id - 14u)) & 1u) nl[c] |= (uint8_t)(1u << r);
+                        if (id >= 14u && (lg >> (id - 14u)) & 1u) nd[c] |= (uint8_t)(1u << r);
+                    }
+                memcpy(fm1_led, nl, sizeof nl);
+                memcpy(fm1_led_dim, nd, sizeof nd);
+            }
+#endif
         }
         {   /* KNOB 1-4 (encoders 2..5), SELECT (0): tempo, ALGORITHM (1): the pad, PRESETS (6): its sample */
             int32_t d;
@@ -451,7 +500,9 @@ void fm1_cstart(void)
     fm1_adc_init();
     fm1_audio_init(abuf, HALF_WORDS, isr_alnk0, 3);   /* (abuf is zero: .bss) */
     usb_start();
+#if FELUCCA_UART
     uart_midi_init();                           /* before TIMER5: PORTH read-modify-write */
+#endif
     fm1_timer5_start(isr_timer5, 4);
     fm1_guard_lock_top();
     fm1_irq_enable_all();
